@@ -2089,12 +2089,19 @@ def check():
     global _dialog_guard
     print(f"{APP_NAME} версия {VERSION}")
     _dialog_guard = True  # --check ничего не прерывает: окно ошибки просто показываем
-    locate_game(allow_open=False)
+
+    locate_game(allow_open=True)
+    if _mon is None:
+        raise UIError("монитор с игрой не определён")
+    open_missing()
+
     img = grab()
     out = img.copy()  # рисуем на копии
     print(f"монитор: {ST['mon'] + 1} {_mon['left']},{_mon['top']} {_mon['width']}x{_mon['height']}; масштаб игры: x{ST['scale']}")
+
     find_hero(img)
     print("панели (левый верх заголовка):", ANCH)
+
     if ANCH["hero"] is not None:
         print("кнопки HERO подсвечены:", hero_buttons_active(img), "(1-я = склад, 4-я = куб)")
     print("окно ошибки игры на экране:", "ДА" if find_dialog(img) is not None else "нет")
