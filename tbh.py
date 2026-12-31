@@ -55,7 +55,7 @@ MSS = getattr(mss, "MSS", None) or mss.mss  # mss.mss в новых версия
 # --------------------------------------------------------------------------- #
 #  НАСТРОЙКИ ПОЛЬЗОВАТЕЛЯ (config.json)
 # --------------------------------------------------------------------------- #
-CFG = dict(
+CFG: dict = dict(
     monitor="auto",          # "auto" - искать на всех мониторах, либо номер из --monitors
     game_scale="auto",       # "auto" или 1 / 1.25 / 1.5 (масштаб интерфейса в настройках игры)
     cycle_minutes=7,         # пауза между проходами
@@ -87,10 +87,15 @@ CFG = dict(
 # Режимы автозаполнения куба (выпадающий список рядом с кнопкой автозаполнения).
 # Для каждого режима отдельно: включён ли он, до какого класса грейдить (потолок РЕЗУЛЬТАТА: в синтез
 # идут только классы ниже него) и сколько крафтов за прогон ("all" = пока есть материалы).
-MODES = [("gear", "снаряжение"), ("materials", "материалы"), ("accessory", "аксессуар"),
-         ("relicarium", "реликварий"), ("relic", "реликвия")]
+MODES = [
+    ("gear", "снаряжение"),
+    ("materials", "материалы"),
+    ("accessory", "аксессуар"),
+    ("relicarium", "реликварий"),
+    ("relic", "реликвия"),
+]
 MODE_NAMES = [m for m, _ in MODES]
-MODE_RU = dict(MODES)
+MODE_RU: dict[str, str] = dict(MODES)
 MODE_DEFAULTS = {
     "gear": dict(enabled=True, synth_up_to="orange", crafts=3),
     "materials": dict(enabled=False, synth_up_to="green", crafts="all"),
@@ -99,12 +104,13 @@ MODE_DEFAULTS = {
     "relic": dict(enabled=False, synth_up_to="green", crafts="all"),
 }
 CFG["modes"] = {m: dict(v) for m, v in MODE_DEFAULTS.items()}
+
 MAX_CRAFTS = 500             # предохранитель для режима "all"
 STORE_EVERY = 20             # при длинных сериях крафтов раз в столько крафтов разгружаем инвентарь
 OPEN_GAP = 120               # не нажимать одну и ту же кнопку открытия чаще, чем раз в столько секунд
 
 # классы по возрастанию: цвет фона ячейки BGR (снято на реальных скриншотах)
-GRADES = [
+GRADES: list[tuple[str, tuple[int, int, int]]] = [
     ("gray", (45, 45, 45)),            # обычный
     ("green", (26, 102, 51)),          # необычный
     ("blue", (115, 71, 33)),           # редкий
@@ -165,10 +171,10 @@ def _pips(x0, y1=1004, y2=1012):
 
 # Значки сундуков над окном игры. Ищем ТОЛЬКО известные значки по картинке: сундук босса акта
 # (тратит камни души) не нажимаем. ref - левый верх шаблона в эталонных координатах.
-CHESTS = {
-    "rare": dict(label="редкий", tpl="chest_rare.png", ref=(195, 968), click=(216, 985),        # синяя рамка
+CHESTS: dict[str, dict] = {
+    "rare": dict(label="редкий", tpl="chest_rare.png", ref=(195, 968), click=(216, 985),  # синяя рамка
                  pips=_pips(195)),
-    "normal": dict(label="обычный", tpl="chest_normal.png", ref=(291, 968), click=(312, 985),   # коричневый
+    "normal": dict(label="обычный", tpl="chest_normal.png", ref=(291, 968), click=(312, 985),  # коричневый
                    pips=_pips(291)),
     # Чумные земли: на тех же значках лежат оливковые "чумные" пятна, картинка другая, рамка белая
     # золотой сундук: другая картинка без тёмной рамки, индикаторы смещены (шаблон снят с поля боя)
@@ -182,24 +188,28 @@ CHESTS = {
 
 # --------------------------------------------------------------------------- #
 log = logging.getLogger("tbh")
-DRY = False
-paused = False
-stop_flag = False
-skip_flag = False   # F10: пропустить ожидание
-_last_pos = None
-_mon = None
+DRY: bool = False
+paused: bool = False
+stop_flag: bool = False
+skip_flag: bool = False   # F10: пропустить ожидание
+_last_pos: tuple[int, int] | None = None
+_mon: dict[str, int] | None = None
 _tpl_cache = {}
-_open_clicks = {}                                     # когда в последний раз нажимали кнопки открытия
-ACTIVE_MODE = "gear"                                  # режим автозаполнения, для которого идёт синтез
-_cur_mode = None                                      # режим, подтверждённый по списку (None = неизвестен)
-_warn_shot_done = False                               # скриншот предупреждения куба сохраняем один раз за запуск
-_field = {"check": 0.0, "click": -1e9}                # поле боя: когда последний раз искали / нажимали молнию
-_dialog_guard = False                                 # True - не бросать ErrorDialog (мы сами обрабатываем окно)
-_stash_room = True                                    # результат последней проверки склада (есть ли место)
-_after_error = False                                  # после окна ошибки: восстановить куб и повторить крафт
-_learned_icons = {}                                   # (режим, масштаб) -> иконка, запомненная при переключении
-ST = {"mon": None, "scale": None}                     # где игра и в каком она масштабе
-ANCH = {"stash": None, "hero": None, "cube": None}    # левый верх заголовков, координаты монитора
+_open_clicks: dict[str, float] = {}                        # когда в последний раз нажимали кнопки открытия
+ACTIVE_MODE = "gear"                                     # режим автозаполнения, для которого идёт синтез
+_cur_mode: str | None = None                             # режим, подтверждённый по списку (None = неизвестен)
+_warn_shot_done: bool = False                            # скриншот предупреждения куба сохраняем один раз за запуск
+_field = {"check": 0.0, "click": -1e9}                   # поле боя: когда последний раз искали / нажимали молнию
+_dialog_guard: bool = False                              # True - не бросать ErrorDialog (мы сами обрабатываем окно)
+_stash_room: bool = True                                 # результат последней проверки склада (есть ли место)
+_after_error: bool = False                               # после окна ошибки: восстановить куб и повторить крафт
+_learned_icons = {}                                      # (режим, масштаб) -> иконка, запомненная при переключении
+ST: dict = {"mon": None, "scale": None}                  # где игра и в каком она масштабе
+ANCH: dict[str, tuple[int, int] | None] = {              # левый верх заголовков, координаты монитора
+    "stash": None,
+    "hero": None,
+    "cube": None,
+}
 
 
 class UIError(Exception):
@@ -473,7 +483,7 @@ def _modes_questions():
     cur = [m for m in MODE_NAMES if CFG["modes"][m]["enabled"]]
     cur_txt = " ".join(str(MODE_NAMES.index(m) + 1) for m in cur) or "-"
     v = _ask("   Режимы", cur_txt, _parse_modes)
-    if v is not None:
+    if isinstance(v, list):
         for m in MODE_NAMES:
             CFG["modes"][m]["enabled"] = m in v
     print("\n3) Настройки режимов. У каждого режима свой потолок класса и своё число крафтов:")
@@ -570,16 +580,18 @@ def tpl(name, s=None):
     return _tpl_cache[key]
 
 
-def match(img, name, s=None):
+def match(img, name: str, s=None) -> tuple[float, tuple[int, int]]:
     t = tpl(name, s)
     if img.shape[0] < t.shape[0] or img.shape[1] < t.shape[1]:
         return 0.0, (0, 0)
+
     m = np.nan_to_num(cv2.matchTemplate(img, t, cv2.TM_CCOEFF_NORMED), nan=0.0, posinf=0.0, neginf=0.0)
     _, mx, _, loc = cv2.minMaxLoc(m)
-    return float(mx), loc
+
+    return float(mx), (int(loc[0]), int(loc[1]))
 
 
-def have(img, name, thr=THR):
+def have(img, name: str, thr: float | int=THR) -> bool:
     return match(img, name)[0] >= thr
 
 
@@ -589,35 +601,43 @@ def match_opener(img, s=None):
     сравнении игнорируется; найденное место проверяется по левой нижней части значка.
     -> (совпадение, левый верх, (ширина, высота), "down"/"up")."""
     k = (s or ST["scale"] or REF_SCALE) / REF_SCALE
-    best = (0.0, (0, 0), (0, 0), "down")
+
+    best: tuple[float, tuple[int, int], tuple[int, int], str] = (0.0, (0, 0), (0, 0), "down")
     for state in ("down", "up"):
         t = tpl(f"opener_{state}.png", s)
         h, w = t.shape[:2]
         if img.shape[0] < h or img.shape[1] < w:
             continue
+
         mask = np.full(t.shape, 255, np.uint8)
         mask[0:int(round(11 * k)), int(round(18 * k)):] = 0
         m = cv2.matchTemplate(img, t, cv2.TM_CCORR_NORMED, mask=mask)
         m = np.where((m >= 0) & (m <= 1.0001), m, 0.0)  # на однотонных участках бывают вырожденные значения
+
         _, mx, _, loc = cv2.minMaxLoc(m)
+        loc_t: tuple[int, int] = (int(loc[0]), int(loc[1]))
+
         r0, c1 = int(round(12 * k)), max(4, int(round(20 * k)))
-        reg = img[loc[1] + r0:loc[1] + h, loc[0]:loc[0] + c1]
+        reg = img[loc_t[1] + r0:loc_t[1] + h, loc_t[0]:loc_t[0] + c1]
+
         v = 0.0
         sub = t[r0:, :c1]
         if reg.shape[:2] == sub.shape[:2] and sub.size:
             v = float(np.nan_to_num(cv2.matchTemplate(reg, sub, cv2.TM_CCOEFF_NORMED)).max())
         score = min(float(mx), v)
         if score > best[0]:
-            best = (score, loc, (w, h), state)
+            best = (score, loc_t, (w, h), state)
+
     return best
 
 
-def locate_game(allow_open=True):
+def locate_game(allow_open: bool=True):
     """Ищем игру на всех мониторах и во всех масштабах по заголовкам панелей."""
     global _mon
     scales = SCALES if CFG["game_scale"] == "auto" else (float(CFG["game_scale"]),)
     shots = _grab_all()
     idxs = range(len(shots)) if CFG["monitor"] == "auto" else [int(CFG["monitor"]) - 1]
+
     best = icon = None
     for i in idxs:
         mon, img = shots[i]
@@ -629,11 +649,13 @@ def locate_game(allow_open=True):
             sc, loc, size, _ = match_opener(img, s)
             if icon is None or sc > icon[0]:
                 icon = (sc, i, s, loc, size)
+
     if best and best[0] >= THR:
         ST.update(mon=best[1], scale=best[2])
         _mon = shots[best[1]][0]
         log.info("игра найдена: монитор %d, масштаб x%s (совпадение %.2f)", best[1] + 1, best[2], best[0])
         return
+
     if allow_open and icon and icon[0] >= THR and may_click("opener"):
         ST.update(mon=icon[1], scale=icon[2])
         _mon = shots[icon[1]][0]
@@ -642,6 +664,7 @@ def locate_game(allow_open=True):
         click(icon[3][0] + icon[4][0] // 2, icon[3][1] + icon[4][1] // 2)
         nap(1.5)
         return locate_game(allow_open=False)
+
     raise UIError("игра не найдена ни на одном мониторе (нет панелей и иконки открытия Hero)")
 
 
@@ -696,13 +719,15 @@ def grab():
     return img
 
 
-def P(group, p):
+def P(group: str, p: tuple[int, int]) -> tuple[int, int]:
     """Эталонная точка p панели group -> координаты монитора с учётом положения и масштаба."""
     a = ANCH[group]
     if a is None:
         raise UIError(f"панель {group.upper()} не найдена на экране")
+
     rx, ry = ANCHOR_REF[group]
     k = K()
+
     return int(round(a[0] + (p[0] - rx) * k)), int(round(a[1] + (p[1] - ry) * k))
 
 
@@ -867,13 +892,14 @@ def on_user_moved_mouse():
     log.info("продолжаю по F8")
 
 
-def park_cursor():
+def park_cursor() -> bool:
     """Увести курсор с панелей на нейтральное место (над панелями, под ними или сбоку). Подсказка
     предмета, на который наведён курсор, закрывает заголовки панелей и бот решает, что панели нет.
     Только перемещение курсора, без клика. -> True, если курсор перемещён."""
     global _last_pos
     if _mon is None:
         return False
+
     w, h = _mon["width"], _mon["height"]
     pts = []
     known = [v for v in ANCH.values() if v is not None]
@@ -905,21 +931,26 @@ def click(x, y):
         log.info("[dry] click %s,%s", x, y)
         nap(0.05)
         return
-    X, Y = _mon["left"] + x, _mon["top"] + y
+
+    if _mon is None:
+        return
+
+    click_x, click_y = _mon["left"] + x, _mon["top"] + y
     if _last_pos is not None:
         cx, cy = cursor_pos()
         if abs(cx - _last_pos[0]) > 8 or abs(cy - _last_pos[1]) > 8:
             _last_pos = None
             on_user_moved_mouse()  # может бросить UserInterrupt
+
     u = ctypes.windll.user32
-    u.SetCursorPos(X - 4, Y)
+    u.SetCursorPos(click_x - 4, click_y)
     time.sleep(0.04)
-    u.SetCursorPos(X, Y)
+    u.SetCursorPos(click_x, click_y)
     time.sleep(0.08)
     u.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
     time.sleep(0.05)
     u.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
-    _last_pos = (X, Y)
+    _last_pos = (click_x, click_y)
     nap(CFG["click_delay"])
 
 
@@ -928,7 +959,7 @@ def keep_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x1 | 0x2)
 
 
-def shot(name):
+def shot(name: str):
     os.makedirs(os.path.join(HERE, "shots"), exist_ok=True)
     path = os.path.join(HERE, "shots", f"{time.strftime('%m%d_%H%M%S')}_{name}.png")
     try:
@@ -941,46 +972,54 @@ def shot(name):
 # --------------------------------------------------------------------------- #
 #  Распознавание
 # --------------------------------------------------------------------------- #
-def read_cell(img, x, y):
+def read_cell(img, x: int, y: int) -> tuple[bool, tuple[int, int, int]]:
     """-> (занята ли ячейка, медианный цвет фона BGR). x, y - левый верх интерьера ячейки."""
     s, w, m = Zp(CELL), max(2, Zp(4)), max(3, Zp(8))
     p = img[y:y + s, x:x + s].astype(np.float32)
     if p.shape[0] < s or p.shape[1] < s:
         return False, (0, 0, 0)
+
     occupied = float(p[m:s - m, m:s - m].std(axis=(0, 1)).mean()) > 12
     ring = np.concatenate([p[:w].reshape(-1, 3), p[:, :w].reshape(-1, 3), p[:, s - w:].reshape(-1, 3)])
     ring = ring[ring.max(axis=1) >= 25]  # выкидываем чёрную обводку иконок
+
     if len(ring) < 10:
         return occupied, (0, 0, 0)       # фон не прочитался -> потом "слишком хорошее"
-    return occupied, tuple(int(v) for v in np.median(ring, axis=0))
+
+    med = np.median(ring, axis=0)
+    return occupied, (int(med[0]), int(med[1]), int(med[2]))
 
 
-def grade_of(color):
+def grade_of(color: tuple[int, int, int]) -> str | None:
+    """ Определение редкости по цвету. """
     name, ref = min(GRADES, key=lambda g: max(abs(c - k) for c, k in zip(color, g[1])))
     d = max(abs(c - k) for c, k in zip(color, ref))
     if d <= CFG["color_tol"]:
         return name
+
     # запасной вариант: тот же оттенок, но ярче или темнее (так выглядят реликвии): сравниваем
     # цвет, нормированный на самый яркий канал, и яркость относительно эталона
     m = max(color)
     if m < 40:
         return None
-    best = None
+
+    best: tuple[float, str] | None = None
     for g, r in GRADES:
         mr = max(r)
         dd = max(abs(c / m - k / mr) for c, k in zip(color, r))
         if dd <= 0.10 and 0.7 <= m / mr <= 1.8 and (best is None or dd < best[0]):
             best = (dd, g)
+
     return best[1] if best else None
 
 
-def grade_allowed(grade, mode=None):
+def grade_allowed(grade: str | None, mode: str | None=None):
     """В синтез идут классы строго НИЖЕ выбранного (из 9 предметов получается класс на ступень выше)."""
     ceiling = CFG["modes"][mode or ACTIVE_MODE]["synth_up_to"]
     return grade is not None and GRADE_NAMES.index(grade) < GRADE_NAMES.index(ceiling)
 
 
-def grades_for_synth(mode=None):
+def grades_for_synth(mode: str | None=None):
     return [g for g in GRADE_NAMES if grade_allowed(g, mode)]
 
 
@@ -1054,8 +1093,12 @@ def chest_count(img, name):
 
 
 def tab_runs(mask, min_w, max_gap):
-    """Сплошные участки True в одномерной маске -> [(начало, конец)], с склейкой мелких разрывов."""
-    runs, start, gap = [], None, 0
+    """Сплошные участки True в одномерной маске -> [(начало, конец)], со склейкой мелких разрывов."""
+    runs: list[tuple[int, int]] = []
+    start: int | None = None
+    end: int = 0
+    gap: int = 0
+
     for x, v in enumerate(mask):
         if v:
             if start is None:
@@ -1067,8 +1110,10 @@ def tab_runs(mask, min_w, max_gap):
             if gap > max_gap:
                 runs.append((start, end))
                 start, gap = None, 0
+
     if start is not None:
         runs.append((start, end))
+
     return [(a, b) for a, b in runs if b - a + 1 >= min_w]
 
 
@@ -1110,16 +1155,18 @@ def tab_xy(k, y=None):
     return TABS[k], P("stash", (0, TAB_CLICK_Y if y is None else y))[1]
 
 
-def tab_signal(img, k):
+def tab_signal(img, k: int) -> float:
     """Насколько 'цветная' верхушка вкладки (у выбранной она выше и ярче)."""
     x, y = tab_xy(k, TAB_SELECT_Y)
     r = max(1, Zp(2))
     band = img[y - r:y + r, x - 3:x + 4].reshape(-1, 3).astype(float)
+
     return float((band.max(axis=1) - band.min(axis=1)).mean())
 
 
-def tab_selected(img, k):
+def tab_selected(img, k: int) -> bool:
     sig = [tab_signal(img, i) for i in range(len(TABS))]
+
     return sig[k] >= 45 and sig[k] >= max(sig) - 1e-6
 
 
@@ -1864,7 +1911,7 @@ def verify_mode(mode):
     return True
 
 
-def select_mode(mode):
+def select_mode(mode) -> None:
     """Переключить автозаполнение на режим mode и ПОДТВЕРДИТЬ выбор: крафт не в том режиме потратил бы
     лишние предметы. Если по иконке на кнопке режим уже нужный - ничего не нажимаем. Выбор другого пункта
     закрывает список сам; повторный клик по текущему пункту список НЕ закрывает (закрываем стрелкой)."""
@@ -1876,6 +1923,7 @@ def select_mode(mode):
         log.info("режим автозаполнения: %s (по иконке)", MODE_RU[mode])
         ACTIVE_MODE = _cur_mode = mode
         return
+
     cur = read_list_mode(open_mode_list())
     log.info("режим автозаполнения сейчас: %s, нужен: %s", MODE_RU.get(cur, "не определён"), MODE_RU[mode])
     if cur == mode:
@@ -1897,6 +1945,7 @@ def select_mode(mode):
             shot("mode_switch_failed")
             _cur_mode = None
             raise UIError(f"не удалось переключить автозаполнение на «{MODE_RU[mode]}»")
+
     ACTIVE_MODE = _cur_mode = mode
 
 
@@ -1976,6 +2025,7 @@ def run_synth_modes():
     for m in MODE_NAMES:
         if not CFG["modes"][m]["enabled"]:
             continue
+
         select_mode(m)
         made, why = synth_session(m)
         log.info("режим «%s»: крафтов %d (%s)", MODE_RU[m], made, why)
@@ -2113,6 +2163,9 @@ def check():
 def calib():
     print("Наведите мышь и жмите F7 (координаты относительно монитора с игрой). F9 - выход.")
     locate_game(allow_open=False)
+    if _mon is None:
+        return
+
     while not keyboard.is_pressed("F9"):
         if keyboard.is_pressed("F7"):
             img = grab()
