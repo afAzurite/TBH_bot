@@ -1886,6 +1886,7 @@ def select_mode(mode):
             if attempt:
                 open_mode_list()
             click(*P("cube", row))
+            park_cursor() # Уводим курсор, чтобы подсказка не перекрывала панель.
             nap(0.8)
             close_mode_list()
             if verify_mode(mode):
