@@ -72,6 +72,7 @@ CFG: dict = dict(
     field_cooldown_min=5,    # не нажимать молнию чаще раза в столько минут (идёт особый этап)
     ensure_stash_items=True, # следить, чтобы стояла галочка «Включить предметы из тайника» в кубе
     max_game_errors=5,       # сколько окон ошибки игры подряд (без успешного прохода) терпеть, потом остановиться
+    corrosion=True,          # модуль «коррозия» выполняется перед «синергией» (True/False)
     grade_rule=2,            # версия правила выбора класса (2 = "до класса", не включая его)
     modes=None,              # режимы автозаполнения и их настройки (см. MODE_DEFAULTS), заполняется ниже
     stash_tabs_limit="auto", # "auto" - все найденные страницы склада, либо максимум, который использовать
@@ -84,6 +85,40 @@ CFG: dict = dict(
     retry_seconds=10,        # пауза перед повторной попыткой после ошибки интерфейса
     max_ui_failures=10,      # сколько ошибок интерфейса подряд терпеть, потом остановиться
 )
+
+# Текущий активный модуль куба
+ACTIVE_CUBE_MODULE: str | None = None
+
+# Геометрия выпадающего списка модулей (эталон x1.5). Откалибровано на текущей вёрстке.
+CUBE_MODULE_BTN        = (1115, 334)     # кнопка-плашка, открывающая список
+CUBE_MODULE_ROW_X      = CUBE_MODULE_BTN[0]   # x клика по строке
+CUBE_MODULE_ROW_PITCH  = 39              # высота одной строки
+CUBE_MODULE_CHECK_STRIP = (1050, 1080)   # x-полоса, где стоит зелёная галочка выбранного пункта
+CUBE_MODULE_MENU_BOX    = (1030, 340, 1200, 710)   # прямоугольник списка для детекта «открыт»
+
+def _cube_module_row_y(index: int) -> int:
+    """Y-центр строки модуля по её индексу в меню (строки идут под кнопкой-плашкой)."""
+    return CUBE_MODULE_BTN[1] + (index + 1) * CUBE_MODULE_ROW_PITCH
+
+# Все существующие модули куба в порядке меню. Индекс в списке = позиция пункта в меню.
+# click — точка клика по строке в эталонных координатах (x1.5).
+CUBE_MODULES: list[dict] = [
+    dict(key="synthesis",   ru="синтез",      click=(CUBE_MODULE_ROW_X, _cube_module_row_y(0))),
+    dict(key="alchemy",     ru="алхимия",     click=(CUBE_MODULE_ROW_X, _cube_module_row_y(1))),
+    dict(key="corrosion",   ru="коррозия",    click=(CUBE_MODULE_ROW_X, _cube_module_row_y(2))),
+    dict(key="crafting",    ru="крафт",       click=(CUBE_MODULE_ROW_X, _cube_module_row_y(3))),
+    dict(key="decoration",  ru="украшение",   click=(CUBE_MODULE_ROW_X, _cube_module_row_y(4))),
+    dict(key="engraving",   ru="гравировка",  click=(CUBE_MODULE_ROW_X, _cube_module_row_y(5))),
+    dict(key="inscription", ru="надпись",     click=(CUBE_MODULE_ROW_X, _cube_module_row_y(6))),
+    dict(key="removal",     ru="удаление",    click=(CUBE_MODULE_ROW_X, _cube_module_row_y(7))),
+    dict(key="offering",    ru="подношение",  click=(CUBE_MODULE_ROW_X, _cube_module_row_y(8))),
+    dict(key="attunement",  ru="настройка",   click=(CUBE_MODULE_ROW_X, _cube_module_row_y(9))),
+]
+
+# Используемые модули — только ключи, в порядке обхода (сначала коррозия, потом синергия).
+CUBE_MODULES_WORKING: list[str] = ["corrosion", "synthesis"]
+
+
 # Режимы автозаполнения куба (выпадающий список рядом с кнопкой автозаполнения).
 # Для каждого режима отдельно: включён ли он, до какого класса грейдить (потолок РЕЗУЛЬТАТА: в синтез
 # идут только классы ниже него) и сколько крафтов за прогон ("all" = пока есть материалы).
@@ -273,6 +308,8 @@ def load_config():
             CFG[k] = v
         else:
             print(f"config.json: неизвестная настройка {k!r} (пропущена)")
+    if not isinstance(CFG.get("corrosion"), bool):
+        sys.exit("config.json: corrosion должен быть true или false")
     if _need_modes_question:
         g = CFG["modes"]["gear"]
         if legacy_up_to in GRADE_NAMES[1:]:
@@ -566,17 +603,19 @@ def Zp(v):
     return max(1, int(round(v * K())))
 
 
-def tpl(name, s=None):
+def tpl(name: str, s=None):
     s = s or ST["scale"] or REF_SCALE
     key = (name, s)
     if key not in _tpl_cache:
         t = cv2.imread(os.path.join(HERE, "tpl", name))
         if t is None:
             raise UIError(f"нет шаблона tpl/{name}")
+
         k = s / REF_SCALE
         if k != 1:
             t = cv2.resize(t, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
         _tpl_cache[key] = t
+
     return _tpl_cache[key]
 
 
@@ -721,11 +760,11 @@ def grab():
 
 def P(group: str, p: tuple[int, int]) -> tuple[int, int]:
     """Эталонная точка p панели group -> координаты монитора с учётом положения и масштаба."""
-    a = ANCH[group]
+    a = ANCH[group] # левый верх якоря на мониторе
     if a is None:
         raise UIError(f"панель {group.upper()} не найдена на экране")
 
-    rx, ry = ANCHOR_REF[group]
+    rx, ry = ANCHOR_REF[group] # левый верх якоря в эталоне
     k = K()
 
     return int(round(a[0] + (p[0] - rx) * k)), int(round(a[1] + (p[1] - ry) * k))
@@ -951,6 +990,15 @@ def click(x, y):
     time.sleep(0.05)
     u.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
     _last_pos = (click_x, click_y)
+    nap(CFG["click_delay"])
+
+def mouse_move(x: int, y: int):
+    if _mon is None:
+        return
+
+    move_x, move_y = _mon["left"] + x, _mon["top"] + y
+    u = ctypes.windll.user32
+    u.SetCursorPos(move_x, move_y)
     nap(CFG["click_delay"])
 
 
@@ -1496,6 +1544,149 @@ def learn_button_icon(mode, img):
         _learned_icons[(mode, ST["scale"])] = crop
         log.info("запомнил иконку режима «%s» на кнопке автозаполнения", MODE_RU[mode])
 
+def _btn_is_gray(img, pt, hx=None, hy=None) -> bool:
+    """Кнопка серая/неактивная: низкая насыщенность (r≈g≈b)."""
+    x, y = P("cube", pt)
+    hx = hx or Zp(34)
+    hy = hy or Zp(14)
+    reg = img[max(0, y - hy):y + hy, max(0, x - hx):x + hx].astype(int)
+    if reg.size == 0:
+        return False
+    b, g, r = reg[..., 0], reg[..., 1], reg[..., 2]
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    return float((mx - mn).mean()) < 18
+
+
+def module_list_open(img) -> bool:
+    """Доля красного в прямоугольнике меню (открытый список тёмно-красный, закрытая панель — серая)."""
+    x0, y0 = P("cube", CUBE_MODULE_MENU_BOX[:2])
+    x1, y1 = P("cube", CUBE_MODULE_MENU_BOX[2:])
+    reg = img[max(0, y0):max(0, y1), max(0, x0):max(0, x1)].astype(int)
+    if reg.size == 0:
+        return False
+
+    b, g, r = reg[..., 0], reg[..., 1], reg[..., 2]
+    red = (r > g + 10) & (r > b + 10) & (r > 30) & (r < 170)
+
+    return float(red.mean()) >= 0.45
+
+
+def read_list_module(img):
+    if not module_list_open(img):
+        return None
+
+    for key in CUBE_MODULES_WORKING:
+        row_y_ref = _module_info(key)["click"][1]
+        if _module_row_selected(img, row_y_ref):
+            return key
+
+    return None
+
+
+def _module_row_selected(img, row_y_ref: int) -> bool:
+    """Есть ли зелёная галочка в строке на высоте row_y_ref (эталонная координата)."""
+    x0 = P("cube", (CUBE_MODULE_CHECK_STRIP[0], 0))[0]
+    x1 = P("cube", (CUBE_MODULE_CHECK_STRIP[1], 0))[0]
+    y = P("cube", (0, row_y_ref))[1]
+    hy = Zp(CUBE_MODULE_ROW_PITCH) // 2
+
+    x0c, x1c = max(0, x0), x1
+    y0c, y1c = max(0, y - hy), y + hy
+    raw = img[y0c:y1c, x0c:x1c]
+    if raw.size == 0:
+        return False
+
+    reg = raw.astype(int)
+    b, g, r = reg[..., 0], reg[..., 1], reg[..., 2]
+    green = (g >= 150) & (g - r >= 60) & (g - b >= 40)
+    cnt = int(green.sum())
+
+    return cnt >= THR
+
+
+def open_module_list():
+    for _ in range(3):
+        img = grab()
+        if module_list_open(img):
+            return img
+        click(*P("cube", CUBE_MODULE_BTN))
+        nap(0.7)
+    img = grab()
+    if module_list_open(img):
+        return img
+    shot("module_list_not_open")
+    raise UIError("не удалось открыть список модулей")
+
+
+def close_module_list():
+    for _ in range(2):
+        if not module_list_open(grab()):
+            return
+        click(*P("cube", CUBE_MODULE_BTN))
+        nap(0.7)
+    if module_list_open(grab()):
+        shot("module_list_not_closed")
+        raise UIError("список модулей не закрывается")
+
+
+def select_cube_module(mode):
+    """Переключить модуль куба (synthesis / corrosion) через открытый список."""
+    global ACTIVE_CUBE_MODULE
+    if mode not in CUBE_MODULES_WORKING:
+        raise UIError(f"неизвестный модуль {mode!r}")
+
+    if not module_list_open(grab()):
+        open_module_list()
+
+    cur = read_list_module(grab())
+    if cur == mode:
+        close_module_list()
+        ACTIVE_CUBE_MODULE = mode
+        log.info("модуль: %s (уже выбран)", _module_ru(mode))
+        return
+
+    log.info("модуль сейчас: %s, нужен: %s", _module_ru(cur), _module_ru(mode))
+    click_pt = _module_info(mode)["click"]
+    for attempt in range(2):
+        if not module_list_open(grab()):
+            open_module_list()
+        cx, cy = P("cube", click_pt)
+        click(cx, cy)
+        nap(0.8)
+        if not module_list_open(grab()):   # выбор закрывает список
+            open_module_list()
+        got = read_list_module(grab())
+        if got == mode:
+            close_module_list()
+            ACTIVE_CUBE_MODULE = mode
+            log.info("модуль переключён: %s", _module_ru(mode))
+            return
+        log.warning("модуль не переключился, попытка %d", attempt + 1)
+
+    close_module_list()
+    shot("module_switch_failed")
+
+    raise UIError(f"не удалось переключить модуль на «{_module_ru(mode)}»")
+
+
+def _module_info(key: str) -> dict:
+    """Запись модуля по ключу (или UIError, если ключа нет)."""
+    for m in CUBE_MODULES:
+        if m["key"] == key:
+            return m
+    raise UIError(f"неизвестный модуль {key!r}")
+
+
+def _module_ru(key: str | None) -> str:
+    """Русское имя модуля для логов."""
+    if key is None:
+        return "не из наших"
+    for m in CUBE_MODULES:
+        if m["key"] == key:
+            return m["ru"]
+    return key
+
 
 def find_dialog(img):
     """Окно ошибки игры (заголовок WARNING) -> координаты кнопки «Подтвердить» или None."""
@@ -2017,15 +2208,17 @@ def synth_session(mode="gear"):
 
 
 def run_synth_modes():
-    """Обходим включённые режимы автозаполнения по очереди. -> (всего крафтов, {режим: причина остановки}).
-    В конце возвращаем привычный режим «снаряжение»."""
     global _cur_mode
-    _cur_mode = None  # между прогонами режим мог быть изменён вручную: подтверждаем заново
-    total, whys = 0, {}
-    for m in MODE_NAMES:
-        if not CFG["modes"][m]["enabled"]:
-            continue
+    enabled = [m for m in MODE_NAMES if CFG["modes"][m]["enabled"]]
+    if not enabled:
+        log.info("режимы автозаполнения не включены — модуль «синергия» не трогаю")
+        return 0, {}
 
+    select_cube_module("synthesis")
+
+    _cur_mode = None
+    total, whys = 0, {}
+    for m in enabled:
         select_mode(m)
         made, why = synth_session(m)
         log.info("режим «%s»: крафтов %d (%s)", MODE_RU[m], made, why)
@@ -2037,6 +2230,99 @@ def run_synth_modes():
         except UIError as e:
             log.warning("не удалось вернуть режим «снаряжение»: %s", e)
     return total, whys
+
+
+def run_cube_modules():
+    """Сначала коррозия (если включена), потом синергия (режимы автозаполнения)."""
+    total, whys = 0, {}
+    c_made, c_why = run_corrosion()
+    total += c_made
+    if c_why != "off":
+        whys["corrosion"] = c_why
+    s_made, s_whys = run_synth_modes()
+    total += s_made
+    whys.update(s_whys)
+    return total, whys
+
+
+def _corrosion_single():
+    """Single: Auto Fill (если не серая) + зелёная кнопка, в цикле; выход — кнопка серая/баннер."""
+    made = 0
+    for _ in range(MAX_CRAFTS):
+        img = grab()
+        r = find_result(img)
+        if r is not None:            # окно RESULT от предыдущего крафта
+            click(*r[0])             # Confirm
+            nap(1.0)
+            store_all()
+            continue
+        if not _btn_is_gray(img, AUTOFILL):
+            log.info("[коррозия] жму Auto Fill")
+            click(*P("cube", AUTOFILL))
+            nap(0.5)
+            img = grab()
+            if batch_no_materials(img):
+                log.info("[коррозия] нет материалов (баннер)")
+                break
+        if _btn_is_gray(img, SYNTH):
+            log.info("[коррозия] кнопка серая - материалов нет")
+            break
+        log.info("[коррозия] крафт %d", made + 1)
+        click(*P("cube", SYNTH))
+        nap(CFG["server_delay"])
+        made += 1
+    if made:
+        store_all()
+    return made, ("ok" if made else "no_items")
+
+
+def _corrosion_continuous():
+    """Continuous: один запуск, ждём RESULT или баннер «нет материалов»."""
+    img = grab()
+    if _btn_is_gray(img, SYNTH):
+        log.info("[коррозия] кнопка серая - материалов нет")
+        return 0, "no_items"
+    if not _btn_is_gray(img, AUTOFILL):
+        log.info("[коррозия] жму Auto Fill")
+        click(*P("cube", AUTOFILL))
+        nap(0.5)
+        img = grab()
+        if batch_no_materials(img):
+            log.info("[коррозия] нет материалов (баннер)")
+            return 0, "no_items"
+    log.info("[коррозия] жму зелёную кнопку (пакетный режим)")
+    click(*P("cube", SYNTH))
+
+    deadline = time.time() + CFG["batch_timeout"]
+    while time.time() < deadline:
+        if stop_flag:
+            raise Stop()
+        nap(0.5)
+        img = grab()
+        if batch_no_materials(img):
+            log.info("[коррозия] нет материалов (баннер)")
+            return 0, "no_items"
+        r = find_result(img)
+        if r is not None:
+            click(*r[0])             # Confirm
+            nap(1.0)
+            store_all()
+            return 1, "ok"
+    shot("corrosion_timeout")
+    raise UIError(f"коррозия не завершилась за {CFG['batch_timeout']} с")
+
+
+def run_corrosion():
+    if not CFG["corrosion"]:
+        return 0, "off"
+    select_cube_module("corrosion")
+    ensure_stash_items()
+    dismiss_result()
+
+    img = grab()
+    cont = batch_toggle_on(img)
+    log.info("[коррозия] режим: %s", "Continuous" if cont else "Single")
+    return _corrosion_continuous() if cont else _corrosion_single()
 
 
 def cycle():
@@ -2057,14 +2343,14 @@ def cycle():
         _after_error = False
     made, whys = 0, {}
     if not store_all(quick=True) or retry:
-        made, whys = run_synth_modes()  # склад забит: сначала освобождаем место
+        made, whys = run_cube_modules()  # склад забит: сначала освобождаем место
     opened, remaining = open_chests()
     if opened:
         store_all()
         if not _stash_room:  # сундуки принесли новые предметы, а склад снова забит
-            made2, whys2 = run_synth_modes()
+            made2, whys2 = run_cube_modules()
             made, whys = made + made2, {**whys, **whys2}
-    reasons = ", ".join(f"{MODE_RU[m]}: {w}" for m, w in whys.items())
+    reasons = ", ".join(f"{_module_ru(m)}: {w}" for m, w in whys.items())
     log.info("проход: открыто %d, крафтов %d%s, место на складе: %s", opened, made,
              f" ({reasons})" if reasons else "", "есть" if _stash_room else "нет")
     if made:
@@ -2109,11 +2395,15 @@ def check():
         print("красное предупреждение под сеткой куба:", "ЕСТЬ" if craft_warning(img) else "нет")
         st = stash_items_state(img)
         print("кнопка «предметы из тайника»:", {"on": "включена", "off": "ВЫКЛЮЧЕНА"}.get(st, "не распознана"))
-    if ANCH["cube"] is not None:
+
+        print("модуль коррозии: Continuous =", batch_toggle_on(img),
+              "| список модулей открыт:", module_list_open(img))
         print("пакетный режим «Непрерывный» в игре:", "ВКЛЮЧЁН" if batch_toggle_on(img) else "выключен (Одиночный)",
               "| синяя кнопка синтеза:", batch_synth_blue(img), "| настройка batch_mode:", CFG["batch_mode"])
+
         print("окно RESULT на экране:", "ДА" if find_result(img) is not None else "нет",
               "| сообщение «Нет материалов для пакетной обработки»:", "ДА" if batch_no_materials(img) else "нет")
+
     fs = find_field_star(img)
     print("молния «N/4» на поле боя:", "ЕСТЬ (совпадение %.2f)" % fs[1] if fs else "нет",
           "| нажатие включено:", CFG["field_icon_click"])
